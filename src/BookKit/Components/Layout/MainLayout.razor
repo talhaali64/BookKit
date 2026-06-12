@@ -1,6 +1,24 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
-@Body
+<div class="shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-mark">📅</span>
+            <span class="brand-name">BookKit</span>
+        </div>
+        <nav>
+            <NavLink href="" Match="NavLinkMatch.All" class="nav-item">Book now</NavLink>
+            <NavLink href="schedule" class="nav-item">Schedule</NavLink>
+            <NavLink href="bookings" class="nav-item">Bookings</NavLink>
+            <NavLink href="manage" class="nav-item">Services &amp; Staff</NavLink>
+            <a class="nav-item" href="/swagger" target="_blank">API Docs ↗</a>
+        </nav>
+        <div class="sidebar-footer">appointment booking</div>
+    </aside>
+    <main class="content">
+        @Body
+    </main>
+</div>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.

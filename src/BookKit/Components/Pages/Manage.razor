@@ -1,0 +1,118 @@
+@page "/manage"
+@rendermode InteractiveServer
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Services &amp; staff — BookKit</PageTitle>
+
+<h1>Services &amp; staff</h1>
+<p class="subtitle">What you offer and who works when.</p>
+
+<div class="panel card">
+    <h2>Services</h2>
+    <table>
+        <thead><tr><th>Service</th><th>Duration</th><th>Price</th><th>Active</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var s in _services)
+            {
+                <tr>
+                    <td><input @bind="s.Name" /></td>
+                    <td><input type="number" @bind="s.DurationMinutes" min="5" step="5" style="width:90px" /></td>
+                    <td><input type="number" @bind="s.Price" min="0" style="width:90px" /></td>
+                    <td><input type="checkbox" @bind="s.IsActive" style="width:auto" /></td>
+                    <td><button class="btn small" @onclick="() => SaveServiceAsync(s)">Save</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <div class="actions" style="margin-top:12px">
+        <button class="btn primary small" @onclick="AddService">+ Add service</button>
+    </div>
+</div>
+
+<div class="panel card">
+    <h2>Staff</h2>
+    <table>
+        <thead><tr><th>Name</th><th>Works on</th><th>Shift</th><th>Active</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var s in _staff)
+            {
+                <tr>
+                    <td><input @bind="s.Name" /></td>
+                    <td>
+                        <div class="actions">
+                            @for (var i = 0; i < 7; i++)
+                            {
+                                var bit = i;
+                                <button class="btn small @(((s.WorkDays >> bit) & 1) == 1 ? "primary" : "")"
+                                        @onclick="() => s.WorkDays ^= 1 << bit">@DayNames[bit]</button>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        <div class="actions">
+                            <input type="time" value="@ToTime(s.ShiftStartMinutes)" style="width:110px"
+                                   @onchange="e => s.ShiftStartMinutes = FromTime(e.Value?.ToString())" />
+                            <input type="time" value="@ToTime(s.ShiftEndMinutes)" style="width:110px"
+                                   @onchange="e => s.ShiftEndMinutes = FromTime(e.Value?.ToString())" />
+                        </div>
+                    </td>
+                    <td><input type="checkbox" @bind="s.IsActive" style="width:auto" /></td>
+                    <td><button class="btn small" @onclick="() => SaveStaffAsync(s)">Save</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <div class="actions" style="margin-top:12px">
+        <button class="btn primary small" @onclick="AddStaff">+ Add staff member</button>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] DayNames = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+    private List<Service> _services = [];
+    private List<StaffMember> _staff = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _services = await db.Services.OrderBy(s => s.Id).ToListAsync();
+        _staff = await db.Staff.OrderBy(s => s.Id).ToListAsync();
+    }
+
+    private void AddService() => _services.Add(new Service { Name = "New service", DurationMinutes = 30, Price = 20 });
+
+    private void AddStaff() => _staff.Add(new StaffMember { Name = "New staff" });
+
+    private async Task SaveServiceAsync(Service edited)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        if (edited.Id == 0)
+            db.Services.Add(edited);
+        else
+            db.Services.Update(edited);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task SaveStaffAsync(StaffMember edited)
+    {
+        if (edited.ShiftEndMinutes <= edited.ShiftStartMinutes)
+            return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        if (edited.Id == 0)
+            db.Staff.Add(edited);
+        else
+            db.Staff.Update(edited);
+        await db.SaveChangesAsync();
+    }
+
+    private static string ToTime(int minutes) => $"{minutes / 60:00}:{minutes % 60:00}";
+
+    private static int FromTime(string? value)
+    {
+        if (TimeSpan.TryParse(value, out var ts))
+            return (int)ts.TotalMinutes;
+        return 9 * 60;
+    }
+}

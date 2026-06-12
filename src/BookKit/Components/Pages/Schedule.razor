@@ -1,0 +1,64 @@
+@page "/schedule"
+@rendermode InteractiveServer
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Schedule — BookKit</PageTitle>
+
+<h1>Schedule</h1>
+<p class="subtitle">Day view per staff member (UTC).</p>
+
+<div class="actions" style="margin-bottom:20px">
+    <button class="btn small" @onclick="() => ShiftDay(-1)">←</button>
+    <span class="btn small" style="cursor:default">@_date.ToString("dddd, MMM dd yyyy")</span>
+    <button class="btn small" @onclick="() => ShiftDay(1)">→</button>
+    <button class="btn small @(_date == DateTime.UtcNow.Date ? "primary" : "")" @onclick="() => GoTo(DateTime.UtcNow.Date)">Today</button>
+</div>
+
+<div class="day-columns">
+    @foreach (var staff in _staff)
+    {
+        var dayBookings = _bookings.Where(b => b.StaffMemberId == staff.Id).ToList();
+        <div class="day-col card">
+            <h3>@staff.Name <span class="muted">@(staff.WorksOn(_date.DayOfWeek) ? "" : "· off today")</span></h3>
+            @if (dayBookings.Count == 0)
+            {
+                <div class="muted">No appointments.</div>
+            }
+            @foreach (var b in dayBookings)
+            {
+                <div class="appt @b.Status.ToString().ToLowerInvariant()">
+                    <span class="time">@b.StartUtc.ToString("HH:mm")–@b.EndUtc.ToString("HH:mm")</span>
+                    · @b.Service?.Name<br />
+                    @b.CustomerName <span class="muted">@b.Status</span>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private DateTime _date = DateTime.UtcNow.Date;
+    private List<StaffMember> _staff = [];
+    private List<Booking> _bookings = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task ShiftDay(int days) => GoTo(_date.AddDays(days));
+
+    private async Task GoTo(DateTime date)
+    {
+        _date = date;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _staff = await db.Staff.Where(s => s.IsActive).OrderBy(s => s.Id).ToListAsync();
+        var dayEnd = _date.AddDays(1);
+        _bookings = await db.Bookings.Include(b => b.Service)
+            .Where(b => b.StartUtc >= _date && b.StartUtc < dayEnd)
+            .OrderBy(b => b.StartUtc)
+            .ToListAsync();
+    }
+}

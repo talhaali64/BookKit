@@ -1,0 +1,86 @@
+@page "/bookings"
+@rendermode InteractiveServer
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IServiceProvider Services
+
+<PageTitle>Bookings — BookKit</PageTitle>
+
+<h1>Bookings</h1>
+<p class="subtitle">Upcoming and recent bookings with quick status actions.</p>
+
+@if (_bookings.Count == 0)
+{
+    <div class="card empty-state">No bookings yet — make one on the <a href="/">booking page</a>.</div>
+}
+else
+{
+    <div class="panel card">
+        <table>
+            <thead>
+                <tr><th>When (UTC)</th><th>Customer</th><th>Service</th><th>Staff</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var b in _bookings)
+                {
+                    <tr>
+                        <td class="muted">@b.StartUtc.ToString("MMM dd, HH:mm")</td>
+                        <td>
+                            <strong>@b.CustomerName</strong><br />
+                            <span class="muted">@b.CustomerPhone @b.CustomerEmail</span>
+                        </td>
+                        <td>@b.Service?.Name</td>
+                        <td>@b.Staff?.Name</td>
+                        <td><span class="badge @BadgeClass(b.Status)">@b.Status</span>
+                            @if (b.ReminderSentAtUtc is not null)
+                            {
+                                <span class="muted" title="Reminder sent">🔔</span>
+                            }
+                        </td>
+                        <td>
+                            @if (b.Status == BookingStatus.Confirmed)
+                            {
+                                <div class="actions">
+                                    <button class="btn small success" @onclick="() => SetStatusAsync(b.Id, BookingStatus.Completed)">Done</button>
+                                    <button class="btn small" @onclick="() => SetStatusAsync(b.Id, BookingStatus.NoShow)">No-show</button>
+                                    <button class="btn small danger" @onclick="() => SetStatusAsync(b.Id, BookingStatus.Cancelled)">Cancel</button>
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<Booking> _bookings = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _bookings = await db.Bookings.Include(b => b.Service).Include(b => b.Staff)
+            .OrderByDescending(b => b.StartUtc)
+            .Take(100)
+            .ToListAsync();
+    }
+
+    private async Task SetStatusAsync(int id, BookingStatus status)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var bookings = scope.ServiceProvider.GetRequiredService<BookingService>();
+        await bookings.SetStatusAsync(id, status);
+        await LoadAsync();
+    }
+
+    private static string BadgeClass(BookingStatus s) => s switch
+    {
+        BookingStatus.Confirmed => "approved",
+        BookingStatus.Completed => "published",
+        BookingStatus.Cancelled => "rejected",
+        BookingStatus.NoShow => "failed",
+        _ => "",
+    };
+}

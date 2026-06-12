@@ -1,7 +1,213 @@
-﻿@page "/"
+@page "/"
+@rendermode InteractiveServer
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IServiceProvider Services
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Book an appointment — BookKit</PageTitle>
 
-<h1>Hello, world!</h1>
+<h1>Book an appointment</h1>
+<p class="subtitle">Pick a service, choose who you'd like, grab a free slot. Times shown in UTC.</p>
 
-Welcome to your new app.
+<div class="steps">
+    <span class="step @StepClass(1)">1 · Service</span>
+    <span class="step @StepClass(2)">2 · Staff</span>
+    <span class="step @StepClass(3)">3 · Time</span>
+    <span class="step @StepClass(4)">4 · Your details</span>
+</div>
+
+@if (_step == 1)
+{
+    <div class="choice-grid">
+        @foreach (var s in _services)
+        {
+            <button class="choice" @onclick="() => PickService(s)">
+                <div class="title">@s.Name</div>
+                <div class="sub">@s.DurationMinutes min · $@s.Price.ToString("0.##")</div>
+            </button>
+        }
+    </div>
+}
+else if (_step == 2)
+{
+    <div class="choice-grid">
+        @foreach (var s in _staff)
+        {
+            <button class="choice" @onclick="() => PickStaff(s)">
+                <div class="title">@s.Name</div>
+                <div class="sub">@Hours(s.ShiftStartMinutes)–@Hours(s.ShiftEndMinutes)</div>
+            </button>
+        }
+    </div>
+    <p style="margin-top:14px"><button class="btn small" @onclick="() => _step = 1">← Back</button></p>
+}
+else if (_step == 3)
+{
+    <div class="panel card">
+        <label>Date (next 14 days)</label>
+        <div class="actions" style="margin:8px 0 16px">
+            @foreach (var day in Enumerable.Range(0, 14).Select(i => DateTime.UtcNow.Date.AddDays(i)))
+            {
+                <button class="btn small @(day == _date ? "primary" : "")" @onclick="() => PickDate(day)">
+                    @day.ToString("ddd dd MMM")
+                </button>
+            }
+        </div>
+
+        @if (_slots.Count == 0)
+        {
+            <div class="empty-state">No free slots for @_staffPick!.Name on @_date.ToString("MMM dd") — try another day or staff member.</div>
+        }
+        else
+        {
+            <div class="slot-grid">
+                @foreach (var slot in _slots)
+                {
+                    <button class="slot" @onclick="() => PickSlot(slot)">@slot.ToString("HH:mm")</button>
+                }
+            </div>
+        }
+    </div>
+    <button class="btn small" @onclick="() => _step = 2">← Back</button>
+}
+else if (_step == 4)
+{
+    <div class="panel card" style="max-width:560px">
+        <p class="muted">
+            <strong>@_servicePick!.Name</strong> with <strong>@_staffPick!.Name</strong>
+            on <strong>@_slotPick?.ToString("ddd, MMM dd 'at' HH:mm") UTC</strong>
+            · $@_servicePick.Price.ToString("0.##")
+        </p>
+        <div class="form-grid">
+            <div class="full">
+                <label>Your name *</label>
+                <input @bind="_name" />
+            </div>
+            <div>
+                <label>Phone</label>
+                <input @bind="_phone" />
+            </div>
+            <div>
+                <label>Email</label>
+                <input @bind="_email" />
+            </div>
+            <div class="full">
+                <label>Notes</label>
+                <textarea @bind="_notes" rows="2"></textarea>
+            </div>
+        </div>
+        <div class="actions" style="margin-top:14px">
+            <button class="btn primary" @onclick="ConfirmAsync" disabled="@string.IsNullOrWhiteSpace(_name)">Confirm booking</button>
+            <button class="btn" @onclick="() => _step = 3">← Back</button>
+        </div>
+        @if (_error is not null)
+        {
+            <p style="color:var(--red)">@_error</p>
+        }
+    </div>
+}
+else if (_step == 5)
+{
+    <div class="panel card confirm-box" style="max-width:560px">
+        <h2>✅ Booking confirmed</h2>
+        <p>
+            @_confirmed!.CustomerName — <strong>@_confirmed.Service?.Name</strong> with @_confirmed.Staff?.Name<br />
+            <strong>@_confirmed.StartUtc.ToString("dddd, MMM dd 'at' HH:mm") UTC</strong>
+            (booking #@_confirmed.Id)
+        </p>
+        <p class="muted">A reminder goes out 24 hours before the appointment.</p>
+        <button class="btn primary" @onclick="Restart">Book another</button>
+    </div>
+}
+
+@code {
+    private int _step = 1;
+    private List<Service> _services = [];
+    private List<StaffMember> _staff = [];
+    private List<DateTime> _slots = [];
+
+    private Service? _servicePick;
+    private StaffMember? _staffPick;
+    private DateTime _date = DateTime.UtcNow.Date;
+    private DateTime? _slotPick;
+
+    private string _name = "";
+    private string _phone = "";
+    private string _email = "";
+    private string _notes = "";
+    private string? _error;
+    private Booking? _confirmed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _services = await db.Services.Where(s => s.IsActive).ToListAsync();
+        _staff = await db.Staff.Where(s => s.IsActive).ToListAsync();
+    }
+
+    private string StepClass(int step) => _step == step ? "active" : _step > step ? "done" : "";
+
+    private void PickService(Service s)
+    {
+        _servicePick = s;
+        _step = 2;
+    }
+
+    private async Task PickStaff(StaffMember s)
+    {
+        _staffPick = s;
+        _step = 3;
+        await LoadSlotsAsync();
+    }
+
+    private async Task PickDate(DateTime day)
+    {
+        _date = day;
+        await LoadSlotsAsync();
+    }
+
+    private async Task LoadSlotsAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var bookings = scope.ServiceProvider.GetRequiredService<BookingService>();
+        _slots = [.. await bookings.GetFreeSlotsAsync(_servicePick!.Id, _staffPick!.Id, _date)];
+    }
+
+    private void PickSlot(DateTime slot)
+    {
+        _slotPick = slot;
+        _step = 4;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        _error = null;
+        await using var scope = Services.CreateAsyncScope();
+        var bookings = scope.ServiceProvider.GetRequiredService<BookingService>();
+
+        var result = await bookings.BookAsync(
+            _servicePick!.Id, _staffPick!.Id, _slotPick!.Value, _name, _email, _phone,
+            string.IsNullOrWhiteSpace(_notes) ? null : _notes);
+
+        if (!result.Success)
+        {
+            _error = result.Error;
+            await LoadSlotsAsync(); // refresh in case the slot was just taken
+            return;
+        }
+
+        _confirmed = result.Booking;
+        _step = 5;
+    }
+
+    private void Restart()
+    {
+        _step = 1;
+        _servicePick = null;
+        _staffPick = null;
+        _slotPick = null;
+        _confirmed = null;
+        _name = _phone = _email = _notes = "";
+    }
+
+    private static string Hours(int minutes) => $"{minutes / 60:00}:{minutes % 60:00}";
+}

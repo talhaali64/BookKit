@@ -1,0 +1,13 @@
+services:
+  bookkit:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - bookkit-data:/data
+    environment:
+      # Optional: POST reminder JSON here (SMS/email gateway, Zapier, n8n)
+      - Reminders__WebhookUrl=${REMINDER_WEBHOOK:-}
+
+volumes:
+  bookkit-data:

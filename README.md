@@ -43,6 +43,12 @@ docker compose up --build
 # → http://localhost:8080
 ```
 
+### Deploy to Render (free)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/talhaali64/BookKit)
+
+One click → a live demo on Render's free tier, pre-seeded with a sample salon so the booking wizard works immediately.
+
 ## REST API
 
 Everything the UI does is also an endpoint — full docs at `/swagger`:
